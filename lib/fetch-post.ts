@@ -111,25 +111,39 @@ function get(url: URL): Promise<Page> {
   });
 }
 
-function toText(html: string) {
-  const entities: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
+export function toText(html: string) {
+  const entities: Record<string, string> = {
+    "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ",
+    "&rsquo;": "\u2019", "&lsquo;": "\u2018", "&ldquo;": "\u201c", "&rdquo;": "\u201d", "&mdash;": "\u2014", "&ndash;": "\u2013",
+  };
   return html
     .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<\/(p|div|li|h[1-6]|br|tr)>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => entities[m] ?? m)
+    .replace(/&(amp|lt|gt|quot|#39|nbsp|rsquo|lsquo|ldquo|rdquo|mdash|ndash);/g, (m) => entities[m] ?? m)
     .replace(/[ \t]+/g, " ")
     .replace(/\n\s*\n+/g, "\n")
     .trim();
 }
 
-export function fromJsonLd(html: string) {
+// The schema.org fields read from a job page.
+export type JobPosting = {
+  title?: string;
+  description?: string;
+  datePosted?: string;
+  hiringOrganization?: { name?: string };
+  jobLocationType?: string;
+  jobLocation?: { address?: { addressLocality?: string; addressRegion?: string; addressCountry?: string } };
+  baseSalary?: { currency?: string; value?: { minValue?: number; maxValue?: number; unitText?: string } };
+};
+
+export function jobPosting(html: string): JobPosting | null {
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const data = JSON.parse(m[1]);
       for (const item of Array.isArray(data) ? data : [data]) {
         if (item?.["@type"] === "JobPosting" && item.description) {
-          return `${item.title ?? ""}\n${item.hiringOrganization?.name ?? ""}\n${toText(String(item.description))}`;
+          return item;
         }
       }
     } catch {}
@@ -137,12 +151,17 @@ export function fromJsonLd(html: string) {
   return null;
 }
 
+export function fromJsonLd(html: string) {
+  const p = jobPosting(html);
+  return p ? `${p.title ?? ""}\n${p.hiringOrganization?.name ?? ""}\n${toText(String(p.description))}` : null;
+}
+
 export function pageToPost(html: string) {
   const text = fromJsonLd(html) ?? toText(html);
   return text.length >= 400 ? text.slice(0, 20000) : null;
 }
 
-export async function fetchJobPost(raw: string): Promise<string | null> {
+export async function fetchHtml(raw: string): Promise<string | null> {
   let url = new URL(raw);
   for (let hop = 0; hop < MAX_HOPS; hop++) {
     checkUrl(url);
@@ -153,7 +172,12 @@ export async function fetchJobPost(raw: string): Promise<string | null> {
       continue;
     }
     if (page.status < 200 || page.status >= 300 || !page.contentType.includes("html")) return null;
-    return pageToPost(page.body);
+    return page.body;
   }
   return null;
+}
+
+export async function fetchJobPost(raw: string): Promise<string | null> {
+  const html = await fetchHtml(raw);
+  return html === null ? null : pageToPost(html);
 }

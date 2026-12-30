@@ -4,7 +4,7 @@ import type { GeneratedBrief } from "./brief";
 import type { Board } from "./data";
 import { isSource, type Source } from "./source";
 
-export const EVENTS = ["visit", "brief_created", "prebuilt_opened", "share_copied", "link_added", "network_click", "agent_brief"] as const;
+export const EVENTS = ["visit", "brief_created", "prebuilt_opened", "share_copied", "link_added", "network_click", "agent_brief", "extension_brief"] as const;
 export type EventName = (typeof EVENTS)[number];
 
 const write = { access: "private", addRandomSuffix: false } as const;

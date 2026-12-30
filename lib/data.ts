@@ -21,6 +21,8 @@ export type Role = {
   posted: string;
   ageDays: number;
   pay: Pay;
+  // Greenhouse and Ashby roles: pay in the listing's own currency and terms, shown instead of `pay`.
+  payText?: string;
   conflict: string | null;
   open?: boolean;
 };

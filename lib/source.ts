@@ -3,7 +3,7 @@
 // channel. Only the bucket name is kept: never the full referrer, URL or anything about the person.
 //
 // utm_source wins over the referrer, because apps like LinkedIn and Instagram often send none.
-export const SOURCES = ["linkedin", "x", "instagram", "medium", "threads", "reddit", "hn", "github", "google", "bing", "email", "direct", "other", "agent"] as const;
+export const SOURCES = ["linkedin", "x", "instagram", "medium", "threads", "reddit", "hn", "github", "google", "bing", "email", "extension", "direct", "other", "agent"] as const;
 export type Source = (typeof SOURCES)[number];
 
 // Browsers marked internal (the owner, after logging into /stats) send this, and nothing is recorded.

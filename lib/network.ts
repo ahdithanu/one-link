@@ -4,6 +4,7 @@ import { del, get, list, put } from "@vercel/blob";
 import { generateBrief } from "./brief";
 import type { Board, Brief, Role } from "./data";
 import type { ErrorCategory, Usage } from "./log";
+import { getAtsJob, parseAtsId } from "./ats";
 import { BreakerOpenError, createBreaker } from "./breaker";
 import { getRedis, reserveDaily } from "./limit";
 import { acquireLock, lockHeld, releaseLock } from "./lock";
@@ -28,13 +29,13 @@ export type SearchQuery = { q?: string; fn?: string; page?: number };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isJobId = (id: string) => UUID.test(id) || /^[0-9a-f]{8}$/.test(id);
 
-type ApiJob = Job & { tier?: string | null };
+type ApiJob = Job & { tier?: string | null; pay_text?: string };
 
 export function toNetRole(job: ApiJob, now = Date.now()): NetRole {
   const role = toRole(job);
   const ageDays = role.posted ? Math.max(0, Math.floor((now - Date.parse(role.posted)) / DAY)) : 0;
   const pay = role.pay.kind === "estimate" && job.tier !== "speedrun" ? { kind: "unposted" as const } : role.pay;
-  return { ...role, ageDays, pay, tier: job.tier ?? null };
+  return { ...role, ageDays, pay, tier: job.tier ?? null, ...(job.pay_text && { payText: job.pay_text }) };
 }
 
 // A small bounded cache: identical requests within the TTL reuse one API call. The last good value
@@ -69,6 +70,8 @@ export function ttlCache<T>(ttlMs: number, max = 500) {
 
 export type NetworkDeps = {
   getJson: (url: string) => Promise<unknown>;
+  // Greenhouse and Ashby posts, by the ids in lib/ats.ts. Tests replace it.
+  getAts?: typeof getAtsJob;
   hasKey: () => boolean;
   generate: (post: string, onUsage: (u: Usage) => void) => Promise<Brief | null>;
   loadSaved: (id: string) => Promise<SavedJobBrief | null>;
@@ -224,6 +227,13 @@ async function reserveWithBlobs(cap: number) {
 
 const searchCache = ttlCache<SearchResult>(5 * 60_000);
 const jobCache = ttlCache<ApiJob>(10 * 60_000);
+const atsCache = ttlCache<ApiJob>(10 * 60_000);
+// A failed lookup throws so the cache forgets it (or serves the last good copy) instead of keeping a miss.
+const orThrow = async (p: Promise<ApiJob | null>) => {
+  const job = await p;
+  if (!job) throw new Error("No job");
+  return job;
+};
 
 export function searchNetwork(query: SearchQuery, deps: Pick<NetworkDeps, "getJson"> = defaultNetworkDeps): Promise<SearchResult> {
   const q = (query.q ?? "").trim().slice(0, 120);
@@ -281,10 +291,11 @@ function flight(jobId: string, now = Date.now()): Flight | null {
 // Free paths first: the speedrun board, a brief being written right now, a saved brief. Only "new"
 // costs a model call, so callers apply the per-caller rate limit only to that.
 export async function lookupJobBrief(id: string, board: Board, deps: NetworkDeps = defaultNetworkDeps) {
-  if (!isJobId(id)) return { kind: "invalid" as const };
+  const ats = parseAtsId(id);
+  if (!ats && !isJobId(id)) return { kind: "invalid" as const };
   const fromBoard = board.roles.find((r) => (id.length === 8 ? r.short === id : r.id === id));
   if (fromBoard && board.briefs[fromBoard.id]) return { kind: "board" as const, role: fromBoard, brief: board.briefs[fromBoard.id] };
-  const job = await getNetworkJob(id, deps);
+  const job = ats ? await atsCache(ats.id, () => orThrow((deps.getAts ?? getAtsJob)(ats))).then((c) => c.value).catch(() => null) : await getNetworkJob(id, deps);
   if (!job) return { kind: "missing" as const };
   const f = flight(job.id);
   // A write that already finished is as good as a saved brief, even before Blob shows it.
