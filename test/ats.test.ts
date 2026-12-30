@@ -26,6 +26,8 @@ describe("job ids", () => {
     for (const [url, id] of [
       ["https://job-boards.greenhouse.io/vercel/jobs/6231864004?gh_src=x#app", "gh-vercel-6231864004"],
       ["https://boards.greenhouse.io/Vercel/jobs/6231864004", "gh-vercel-6231864004"],
+      ["https://job-boards.eu.greenhouse.io/tavily/jobs/4936043101?gh_jid=4936043101", "gh-tavily-4936043101"],
+      ["https://boards.eu.greenhouse.io/tavily/jobs/4936043101", "gh-tavily-4936043101"],
       [`https://jobs.ashbyhq.com/Ramp/${UUID}`, `ab-ramp-${UUID}`],
       [`https://jobs.ashbyhq.com/foo-bar.io/${UUID}/application`, `ab-foo-bar.io-${UUID}`],
     ]) {
@@ -37,7 +39,7 @@ describe("job ids", () => {
   });
 
   it("pages that aren't one job, and other sites, give no id", () => {
-    for (const url of ["https://job-boards.greenhouse.io/vercel", "https://jobs.ashbyhq.com/ramp", "https://jobs.ashbyhq.com/ramp/not-a-uuid", `https://jobs.ashbyhq.com.evil.test/ramp/${UUID}`, "https://job-boards.greenhouse.io/%2e%2e%2fx/jobs/1"])
+    for (const url of ["https://job-boards.greenhouse.io/vercel", "https://jobs.ashbyhq.com/ramp", "https://jobs.ashbyhq.com/ramp/not-a-uuid", `https://jobs.ashbyhq.com.evil.test/ramp/${UUID}`, "https://job-boards.greenhouse.io/%2e%2e%2fx/jobs/1", "https://job-boards.eu.greenhouse.io.evil.test/x/jobs/1", "https://job-boards.evil.greenhouse.io/x/jobs/1"])
       assert.equal(ext.jobFromUrl(url), null, url);
   });
 
@@ -60,6 +62,12 @@ describe("reading posts", () => {
     assert.doesNotMatch(job.description_text!, /<|x\(\)/);
     assert.equal(job.pay_text, "€90,000 to €120,000, as posted");
     assert.equal(job.url, "https://job-boards.greenhouse.io/acme/jobs/42");
+  });
+
+  it("Greenhouse EU: links to the EU board, and only the region comes from the response", () => {
+    const url = (absolute_url: string) => fromGreenhouse(gh, { title: "x", absolute_url }).url;
+    assert.equal(url("https://job-boards.eu.greenhouse.io/other/jobs/9"), "https://job-boards.eu.greenhouse.io/acme/jobs/42");
+    assert.equal(url("https://job-boards.eu.greenhouse.io.evil.test/x"), "https://job-boards.greenhouse.io/acme/jobs/42");
   });
 
   it("Ashby: reads the job data in the page", () => {
@@ -122,7 +130,7 @@ describe("/api/job-brief from the extension", () => {
     new NextRequest("http://localhost/api/job-brief", { method, headers: { origin, "x-real-ip": "203.0.113.90" }, ...(method === "POST" && { body: JSON.stringify({ id: "nope" }) }) });
 
   it("lets only the job sites read the answer, errors included", async () => {
-    for (const o of ["https://job-boards.greenhouse.io", "https://boards.greenhouse.io", "https://jobs.ashbyhq.com"]) {
+    for (const o of ["https://job-boards.greenhouse.io", "https://boards.greenhouse.io", "https://job-boards.eu.greenhouse.io", "https://boards.eu.greenhouse.io", "https://jobs.ashbyhq.com"]) {
       assert.equal(OPTIONS(req(o, "OPTIONS")).headers.get("access-control-allow-origin"), o);
       const res = await POST(req(o));
       assert.equal(res.status, 404);

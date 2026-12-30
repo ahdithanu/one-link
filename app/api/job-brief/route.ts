@@ -12,7 +12,7 @@ export const maxDuration = 60;
 
 // The Chrome extension (extension/) calls this from the job page itself, so those sites are the only
 // other origins allowed to read the answer. No cookies are involved.
-const EXTENSION_ORIGINS = new Set(["https://job-boards.greenhouse.io", "https://boards.greenhouse.io", "https://jobs.ashbyhq.com"]);
+const EXTENSION_ORIGINS = new Set(["https://job-boards.greenhouse.io", "https://boards.greenhouse.io", "https://job-boards.eu.greenhouse.io", "https://boards.eu.greenhouse.io", "https://jobs.ashbyhq.com"]);
 function cors(req: NextRequest): Record<string, string> {
   const origin = req.headers.get("origin");
   if (!origin || !EXTENSION_ORIGINS.has(origin)) return {};

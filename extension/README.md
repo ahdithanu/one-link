@@ -8,7 +8,7 @@ See one thing to build for the job you're reading, on Greenhouse and Ashby.
 2. In Chrome, open `chrome://extensions`.
 3. Turn on **Developer mode** (top right).
 4. Click **Load unpacked** and choose the unzipped folder.
-5. Open a job on `job-boards.greenhouse.io` or `jobs.ashbyhq.com`. The One Link card is at the bottom right.
+5. Open a job on `job-boards.greenhouse.io`, `job-boards.eu.greenhouse.io` or `jobs.ashbyhq.com`. The One Link card is at the bottom right.
 
 To remove it, open `chrome://extensions` and click **Remove**.
 
@@ -27,7 +27,7 @@ To remove it, open `chrome://extensions` and click **Remove**.
 
 ## Known gaps
 
-- Companies that show Greenhouse or Ashby jobs on their own website aren't covered. Neither is Greenhouse's EU site.
+- Companies that show Greenhouse or Ashby jobs on their own website aren't covered.
 - Many Greenhouse posts give pay only in the text, so the card says to check the post.
 - Briefs are written by AI from the public post. Check them before you rely on them.
 
