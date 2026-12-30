@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { generateBrief, type GeneratedBrief } from "./brief";
+import { reserveBrief } from "./budget";
 import { FetchBlocked, fetchJobPost } from "./fetch-post";
 import type { ErrorCategory, Usage } from "./log";
 import type { Source } from "./source";
@@ -14,6 +15,8 @@ export type MakeBriefDeps = {
   fetchPost: (url: string) => Promise<string | null>;
   generate: (post: string, onUsage: (u: Usage) => void) => Promise<GeneratedBrief | null>;
   save: (brief: GeneratedBrief) => Promise<string>;
+  // One of today's new briefs. See lib/budget.ts.
+  reserveBrief: () => Promise<(() => Promise<void>) | null>;
   record: (source: Source) => Promise<void>;
 };
 
@@ -22,6 +25,7 @@ export const defaultDeps: MakeBriefDeps = {
   fetchPost: fetchJobPost,
   generate: generateBrief,
   save: saveBrief,
+  reserveBrief,
   record: (source) => recordEvent("brief_created", source),
 };
 
@@ -59,14 +63,26 @@ export async function makeBrief(raw: unknown, deps: MakeBriefDeps = defaultDeps,
     post = fetched;
   }
 
+  // After the page has loaded, so a bad link never uses a slot. If the budget can't be checked, refuse.
+  let release: Awaited<ReturnType<MakeBriefDeps["reserveBrief"]>>;
+  try {
+    release = await deps.reserveBrief();
+  } catch {
+    return fail("New briefs are paused for a moment because today's budget can't be checked. Try again in a few minutes.", 503, "budget_unavailable");
+  }
+  if (!release) return fail("Today's budget for new briefs is used up. Pick a ready-made role from the list, or try again tomorrow.", 503, "budget_exhausted");
+
   let usage: Usage | undefined;
   try {
     const brief = await deps.generate(post, (u) => (usage = u));
+    // A rejected post still cost a model call, so it keeps its slot in the budget.
     if (!brief) return fail("That doesn't look like a job post. Paste the full description.", 422, "not_a_job_post", usage);
     const id = await deps.save(brief).catch(() => null);
     if (source) await deps.record(source).catch(() => {});
     return { brief, id, ...(usage && { usage }) };
   } catch (err) {
+    // The model call failed, so give the slot back.
+    await release().catch(() => {});
     if (err instanceof Anthropic.RateLimitError) return fail("It's busy right now. Try again in a minute.", 503, "model_rate_limited", usage);
     if (err instanceof Anthropic.APIError) return fail("Brief generation failed. Try again in a minute.", 502, "model_error", usage);
     throw err;

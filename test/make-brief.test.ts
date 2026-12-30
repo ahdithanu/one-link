@@ -25,7 +25,41 @@ const deps = (over: Partial<MakeBriefDeps> = {}): MakeBriefDeps => ({
   generate: async (_post, onUsage) => (onUsage(usage), brief),
   save: async () => "abcdefghijkl",
   record: async () => {},
+  reserveBrief: async () => async () => {},
   ...over,
+});
+
+describe("the daily budget for pasted jobs", () => {
+  // Counts slots held and model calls, with room for `cap` briefs.
+  const budget = (cap: number, over: Partial<MakeBriefDeps> = {}) => {
+    const n = { held: 0, calls: 0 };
+    const generate = over.generate ?? deps().generate;
+    return { n, deps: deps({ ...over, reserveBrief: async () => (n.held >= cap ? null : (n.held++, async () => void n.held--)), generate: (p, u) => (n.calls++, generate(p, u)) }) };
+  };
+
+  it("stops calling the model at the cap", async () => {
+    const b = budget(2);
+    const got = [];
+    for (let i = 0; i < 4; i++) got.push(await makeBrief(POST, b.deps));
+    assert.deepEqual(got.map((r) => "brief" in r), [true, true, false, false]);
+    assert.deepEqual(b.n, { held: 2, calls: 2 });
+  });
+  it("gives the slot back when the model call fails", async () => {
+    const b = budget(1, { generate: async () => { throw new Anthropic.APIConnectionTimeoutError(); } });
+    await makeBrief(POST, b.deps);
+    assert.deepEqual(b.n, { held: 0, calls: 1 });
+  });
+  it("keeps the slot when the text wasn't a job post, because the call was paid for", async () => {
+    const b = budget(1, { generate: async () => null });
+    await makeBrief(POST, b.deps);
+    assert.deepEqual(b.n, { held: 1, calls: 1 });
+  });
+  it("uses no slot for bad input or a page that won't load", async () => {
+    const b = budget(1, { fetchPost: async () => null });
+    await makeBrief("hello", b.deps);
+    await makeBrief("https://example.com/job", b.deps);
+    assert.deepEqual(b.n, { held: 0, calls: 0 });
+  });
 });
 
 describe("makeBrief", () => {
@@ -48,6 +82,8 @@ describe("makeBrief", () => {
     ["text that isn't a job post", POST, { generate: async () => null }, 422, "not_a_job_post"],
     ["a model rate limit", POST, { generate: async () => { throw new Anthropic.RateLimitError(429, undefined, "slow down", new Headers()); } }, 503, "model_rate_limited"],
     ["a model server error", POST, { generate: async () => { throw new Anthropic.InternalServerError(500, undefined, "oops", new Headers()); } }, 502, "model_error"],
+    ["a used-up daily budget", POST, { reserveBrief: async () => null }, 503, "budget_exhausted"],
+    ["a budget that can't be checked", POST, { reserveBrief: async () => { throw new Error("storage down"); } }, 503, "budget_unavailable"],
     ["a model timeout", POST, { generate: async () => { throw new Anthropic.APIConnectionTimeoutError(); } }, 502, "model_error"],
   ];
   for (const [label, input, over, status, category] of cases) {

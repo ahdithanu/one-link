@@ -67,6 +67,7 @@ describe("outputSchema", () => {
     const result = await makeBrief("x".repeat(400), {
       hasKey: () => true,
       fetchPost: async () => null,
+    reserveBrief: async () => async () => {},
       generate: async () => ({ ...brief, company: "Acme", title: "Engineer" }),
       save: async () => "abcdefghijkl",
       record: async () => {},

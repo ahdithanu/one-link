@@ -198,7 +198,7 @@ Local numbers are from a laptop calling `next start` over loopback with the bund
 - **DNS rebinding against the MCP endpoint.** Requests are answered only when `Host` is a hostname the deployment serves: `localhost`, the Vercel deployment, branch and production URLs, and `MCP_ALLOWED_HOSTS`. Origin is not restricted because CORS is open by design.
 - **Rate limits.**
   - 5 model briefs an hour per caller, and 60 an hour across all callers.
-  - Briefs for network roles also stop at a daily cap (`DAILY_BRIEF_CAP`, default 100). A slot is reserved with an atomic Redis counter before the model call, and given back if the call fails. At roughly $0.03 to $0.06 a brief, that bounds this path to about $3 to $6 a day.
+  - New briefs, from pasted jobs, network roles and the extension together, also stop at a daily cap (`DAILY_BRIEF_CAP`, default 100). A slot is reserved with an atomic Redis counter before the model call, and given back if the call fails. At roughly $0.03 to $0.06 a brief, that bounds visitor spend to about $3 to $6 a day.
   - Network search: 600 an hour per caller, and identical searches are cached for 5 minutes.
   - 60 usage events an hour per caller, separately for agents and for pages.
   - With Upstash Redis configured, every limit holds across all instances. Each check is one atomic Lua script (a sliding-window log using the Redis server's clock, so instances agree on time). It uses only plain Redis commands, so the same code runs on Upstash and on a local Redis in tests. Callers are keyed by an HMAC of their IP, so raw IPs never reach Redis.
@@ -265,7 +265,7 @@ The app runs at http://localhost:3210. Without any environment variables it stil
 | `BLOB_READ_WRITE_TOKEN` | Saving briefs, the refreshed board, and usage counts |
 | `CRON_SECRET` | Protecting `/api/cron/refresh` |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Shared rate limits and daily cap. Vercel's Upstash integration sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead; either pair works. Without them, limits are per instance |
-| `DAILY_BRIEF_CAP` | New network-role briefs allowed per UTC day across all instances (default 100) |
+| `DAILY_BRIEF_CAP` | New briefs allowed per UTC day, pasted jobs included (default 100). Writing one needs Blob or Redis, so the budget can be checked |
 | `MCP_ALLOWED_HOSTS` | Extra hostnames the MCP endpoint answers for, comma-separated (for example a custom domain) |
 
 ### Reproduce the checks
