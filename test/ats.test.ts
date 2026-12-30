@@ -1,5 +1,6 @@
 import "./helpers";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { OPTIONS, POST } from "@/app/api/job-brief/route";
@@ -45,6 +46,24 @@ describe("job ids", () => {
 
   it("the server refuses ids that could change the address it fetches", () => {
     for (const id of ["gh-../x-1", "gh-a/b-1", "gh-a?b-1", "gh-a@evil.test-1x", "gh-vercel-abc", "ab-ramp-123", `ab-..-${UUID}`, "gh--1", ""]) assert.equal(parseAtsId(id), null, id);
+  });
+});
+
+describe("what the extension can do", () => {
+  const read = (f: string) => readFileSync(new URL(`../extension/${f}`, import.meta.url), "utf8");
+
+  it("asks for no permissions, and runs only on the job sites", () => {
+    const m = JSON.parse(read("manifest.json"));
+    for (const k of ["permissions", "host_permissions", "optional_permissions", "background", "externally_connectable", "web_accessible_resources"]) assert.equal(m[k], undefined, k);
+    for (const url of m.content_scripts[0].matches) assert.match(url, /^https:\/\/((job-)?boards\.(eu\.)?greenhouse\.io|jobs\.ashbyhq\.com)\/\*$/);
+  });
+
+  it("never sends the page address or cookies to One Link, and never writes HTML", () => {
+    const card = read("card.js");
+    const call = card.slice(card.indexOf("/api/job-brief"), card.indexOf("signal: AbortSignal"));
+    assert.match(call, /credentials: "omit"/);
+    assert.match(call, /referrerPolicy: "no-referrer"/);
+    assert.doesNotMatch(card, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
   });
 });
 
