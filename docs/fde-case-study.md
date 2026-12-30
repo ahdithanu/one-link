@@ -10,14 +10,15 @@ The MCP server worked, but it had never been tested, measured or audited. This p
 
 ## Technical architecture
 
-- **Runtime:** Next.js 15 route handlers on Vercel's Node runtime. No server state except per-instance caches.
-- **Transport:** stateless Streamable HTTP. Each POST carries one JSON-RPC message and gets one JSON response. No sessions and no SSE. Every tool finishes in one response, and stateless requests scale horizontally on serverless with no session affinity.
+- **Runtime:** Next.js 15 route handlers on Vercel's Node runtime. Instances keep only short-lived caches. Anything they must agree on, such as rate limits, the daily budget and the brief lock, lives in Redis.
+- **Transport:** stateless Streamable HTTP. Each POST carries one JSON-RPC message and gets one JSON response, or an SSE stream when a client asks for progress on one of the two slow tools. No sessions, so requests scale horizontally on serverless with no session affinity.
 - **Layers:**
   - `app/mcp/route.ts`: HTTP only (body cap, IP, CORS).
   - `lib/mcp-http.ts`: JSON-RPC and MCP protocol rules, Host check, logging. A pure function of the body, headers and context, so it can be tested without a server.
   - `lib/mcp.ts`: tool definitions, zod argument validation, tool logic.
   - `lib/make-brief.ts`: shared generation path, with its dependencies injected so every failure can be tested without a network.
-- **Data:** a daily cron writes the board (roles plus briefs) to private Vercel Blob. The app falls back to a bundled snapshot. Generated briefs are stored under 72-bit random ids. Pasted posts are never stored.
+- **Data:** a daily cron writes the board (roles plus briefs) to private Vercel Blob. The app falls back to a bundled snapshot. Briefs from pasted jobs are stored under 72-bit random ids. Pasted posts are never stored.
+- **Shared limits:** Upstash Redis, connected to production on 2026-12-29.
 - **Model:** `claude-opus-5-5` with structured output against a zod schema. 45 s timeout and 1 retry, inside the 60 s function limit.
 
 A diagram is in the [README](../README.md#architecture).
@@ -34,9 +35,14 @@ The full list, with severities, is in [docs/audit.md](audit.md). The ones that m
 
 ## Engineering tradeoffs
 
-- **No MCP SDK.** The hand-written server is about 200 lines and has no protocol dependency. The cost is owning spec compliance, so conformance is now tested three ways: unit tests, an HTTP smoke test, and the official conformance suite.
+- **No MCP SDK.** The hand-written protocol layer is about 220 lines and has no protocol dependency. The cost is owning spec compliance, so conformance is tested four ways: unit tests, an HTTP smoke test, the official conformance suite, and a check with the official SDK client that runs on demand.
 - **Origin left open, Host restricted.** The spec's rebinding guidance targets local servers. This server is public and credential-free with CORS `*`, so restricting Origin would break browser clients and protect nothing. The Host allowlist stops the rebinding pattern itself and passes the conformance check. It's documented as a deliberate deviation rather than hidden.
-- **In-memory rate limits instead of Redis.** Adding a store for a portfolio-scale app means another dependency and another bill. Per-instance limits plus the Anthropic workspace spend cap bound the worst case. This is the first thing I'd change with real traffic (see below).
+- **In-memory rate limits first, Redis later.** The first version counted limits in each instance's memory. For a small demo that saved a dependency, and the Anthropic spend cap bounded the worst case. But with several instances running, the real ceiling was the limit times the instance count, so the published number wasn't true. The limits now live in Upstash Redis:
+  - Each check is one atomic Lua script, a sliding window on the Redis server's clock, so instances can't race each other or disagree about time.
+  - Callers are keyed by an HMAC of their IP. Raw IPs never reach Redis.
+  - The cost is one more service to depend on, and a round trip on every limited request.
+- **Weaker limits over an outage.** If Redis errors or takes over 1.5 s, each limit falls back to that instance's memory, and requests keep working. The daily budget is stricter, because it guards spend: it falls back to counting markers in Blob, and if that can't be read either, new briefs are refused.
+- **One daily budget for every new brief a visitor or agent can cause.** Pasted jobs first had only hourly limits, which allowed up to 1,440 briefs a day even when shared. They now share one cap, 100 a day by default, with network roles and the Chrome extension. A slot is reserved before the model call and given back if the call fails.
 - **60 s board cache for MCP only.** Pages still read fresh, because the daily cron revalidates pages right after writing the board. A cached page render could otherwise freeze yesterday's board for an hour. Agents can tolerate a board that is up to a minute stale.
 - **Tool errors, not protocol errors, for bad arguments.** A model can read `isError` content and retry with fixed arguments. A JSON-RPC error usually surfaces as a client failure.
 - **Two eval layers.** The deterministic checks run in CI on every push for free. The model eval costs money and is noisy, so it runs on demand. Its judge is a model, so its numbers are reported as estimates.
@@ -53,13 +59,14 @@ The full list, with severities, is in [docs/audit.md](audit.md). The ones that m
 | Text that isn't a job post | Tool error (`not_a_job_post`). The model is told to return empty fields, and those are rejected. |
 | Prompt injection in a post | Treated as data. Output must match the schema, and the eval includes an injection case. |
 | Unexpected exception | Generic tool error with no internal text (tested), `internal` in logs |
-| Abuse | 5 model calls an hour per caller and 60 across everyone (shared in Redis), a reserved daily brief budget, 60 usage events an hour per caller, 64 KB bodies |
-| Redis down or slow | Limits fall back to per-instance windows after 1.5 s, and the daily cap to blob markers. Weaker, never off. |
+| Abuse | 5 new briefs an hour per caller and 60 across everyone, 100 a day in total, 60 usage events an hour per caller, 64 KB bodies. The limits and the budget are shared across instances through Redis. |
+| Redis down or slow | Limits fall back to per-instance windows after 1.5 s, and the daily budget to Blob markers. Weaker, never off. `/api/health` lists it under `degraded`, and the production monitor fails. |
+| The daily budget can't be checked at all | New briefs are refused (`budget_unavailable`). Saved and ready-made briefs keep working. |
 | Two people ask for the same new brief at once | One model call. On the same instance the second request joins the first; across instances a Redis lock makes the others wait for the saved brief (tested with 6 separate processes). |
 
 ## Evaluation methodology and results
 
-- **Tests (247, all passing in CI).** They cover:
+- **Tests (287, all passing in CI).** They cover:
   - protocol lifecycle and every error code
   - tool contracts and output schemas
   - brief generation failure mapping
@@ -68,7 +75,12 @@ The full list, with severities, is in [docs/audit.md](audit.md). The ones that m
   - talent API retries, the breaker and the stale cache
   - progress notifications, route behavior, retention and metrics
 
-  Separately, 4 cross-process tests run against a real Redis in CI.
+  Separately, 5 tests run against a real Redis in CI. One covers usage counts. The other four use separate processes to stand in for server instances:
+  - 8 instances admit exactly 5 briefs for one caller.
+  - 80 callers across 4 instances admit exactly 60.
+  - 10 instances racing for a daily budget of 3 get exactly 3.
+  - 6 instances asking for the same new brief make one model call.
+- **Shared limits in production (2026-12-29).** After connecting Upstash and redeploying, `/api/health` reported `global` scope with Redis reachable, and one real brief moved the day's count from 0 to 1. The live site was not pushed to its limits. The exact-count evidence is the cross-process tests.
 - **Deterministic tool eval: 2,426 / 2,426 checks pass** over all 195 open roles in the bundled board, across 21 check types. The 100% isn't surprising: the bundled briefs were filtered by the same rules when they were generated. The eval's value is that it now runs on every push, so a regression in the handlers or the data shows up immediately.
 - **Conformance:** every official conformance scenario that applies to a tools-only server passes. The 24 other scenarios exercise prompts, resources, logging, completion, or the suite's own fixture tools, and the server correctly rejects them. MCP Inspector CLI 2.16.0 lists and calls tools correctly. Claude Code reports the production server as connected.
 - **Model eval: built, not yet run.** 25 frozen cases: 11 speedrun posts, 10 non-speedrun roles (one per function) and 4 adversarial cases. Deterministic checks are reported separately from a ten-dimension rubric judge. Configs can be compared (production Opus 5.5 at low effort, Opus at medium, Sonnet 5.5). A cost estimate must be confirmed before anything is spent, and a dry run exercises the whole pipeline for free. No quality numbers are published until it runs with a real key.
@@ -93,10 +105,12 @@ Local means a laptop over loopback with the bundled board, which shows handler c
   - p95 `duration_ms` per tool.
   - Daily sum of `usage.output_tokens`, as the cost signal.
 - **Custom domain:** add it to `MCP_ALLOWED_HOSTS`, or the MCP endpoint will answer 403 on it.
-- **Spend:** keep a monthly spend cap on the Anthropic workspace. It's the only hard ceiling on cost.
+- **Spend:** the daily budget bounds the number of visitor briefs, about $3 to $6 a day at an estimated $0.03 to $0.06 each. Keep a monthly spend limit on the Anthropic account as well. It's the hard ceiling on cost, whatever the code does.
+- **Limits stay shared:** the repository variable `EXPECT_GLOBAL_LIMITS=1` makes the production monitor fail if limits fall back to per instance.
 
 ## What should improve next
 
-1. **Real alerting.** A scheduled check now runs the smoke test against production every 15 minutes and emails on failure. Next is an alert on error rate and p95 latency from the logs, routed to a phone.
+1. **Real alerting.** A scheduled check runs the smoke test against production and emails on failure. It's set for every 15 minutes, but over its last 100 runs GitHub left a median of about 7 hours between them, and once 24, so a problem could go unseen for that long. Next is a scheduler that keeps time, then an alert on error rate and p95 latency from the logs, routed to a phone.
 2. **Run the model eval** with 3 runs per case, so variance is visible. Add a small human-labeled set to calibrate the judge.
 3. **Measure the outcome that matters:** how many briefs turn into a shipped link, not how many briefs are generated.
+4. **Load test** against a preview deployment. Behavior under sustained concurrent traffic is unmeasured beyond the cross-process tests.
