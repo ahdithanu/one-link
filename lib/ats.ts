@@ -46,6 +46,7 @@ const money = (n: number, currency: string) => {
 const range = (min: number, max: number, currency: string) => (min === max ? money(min, currency) : `${money(min, currency)} to ${money(max, currency)}`);
 
 export type GreenhouseJob = {
+  absolute_url?: string;
   title?: string;
   company_name?: string;
   first_published?: string | null;
@@ -67,7 +68,8 @@ export function fromGreenhouse(ref: AtsRef, d: GreenhouseJob): AtsJob {
     title: d.title ?? "",
     company: d.company_name ?? ref.org,
     // Built here, not taken from the response, so the link on our page always goes to the job board.
-    url: `https://job-boards.greenhouse.io/${ref.org}/jobs/${ref.job}`,
+    // One API serves both regions, and the response only decides which of the two fixed hosts to use.
+    url: `https://job-boards.${/^https:\/\/(job-)?boards\.eu\.greenhouse\.io\//.test(d.absolute_url ?? "") ? "eu." : ""}greenhouse.io/${ref.org}/jobs/${ref.job}`,
     location: d.location?.name ?? null,
     workplace_type: null,
     published_at: d.first_published ?? null,

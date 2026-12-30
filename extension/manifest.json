@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
   "name": "One Link",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See one thing to build for the job you're reading, on Greenhouse and Ashby.",
   "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" },
   "content_scripts": [
     {
-      "matches": ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://jobs.ashbyhq.com/*"],
+      "matches": ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://job-boards.eu.greenhouse.io/*", "https://boards.eu.greenhouse.io/*", "https://jobs.ashbyhq.com/*"],
       "js": ["jobs.js", "card.js"],
       "run_at": "document_idle"
     }

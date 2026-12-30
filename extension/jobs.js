@@ -9,7 +9,7 @@
     const url = new URL(href);
     const parts = url.pathname.toLowerCase().split("/").filter(Boolean);
     if (!ORG.test(parts[0] ?? "")) return null;
-    if (/^(job-)?boards\.greenhouse\.io$/.test(url.hostname) && parts[1] === "jobs" && /^\d{1,20}$/.test(parts[2] ?? ""))
+    if (/^(job-)?boards\.(eu\.)?greenhouse\.io$/.test(url.hostname) && parts[1] === "jobs" && /^\d{1,20}$/.test(parts[2] ?? ""))
       return { id: `gh-${parts[0]}-${parts[2]}`, ats: "greenhouse", org: parts[0], job: parts[2] };
     if (url.hostname === "jobs.ashbyhq.com" && UUID.test(parts[1] ?? ""))
       return { id: `ab-${parts[0]}-${parts[1]}`, ats: "ashby", org: parts[0], job: parts[1], applying: parts[2] === "application" };
