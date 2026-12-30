@@ -62,6 +62,8 @@
       res = await fetch(`${ORIGIN}/api/job-brief`, {
         method: "POST",
         credentials: "omit",
+        // Without this, a job site could make the browser send its full page address along.
+        referrerPolicy: "no-referrer",
         headers: { "content-type": "application/json", "x-one-link-source": "extension" },
         body: JSON.stringify({ id }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
