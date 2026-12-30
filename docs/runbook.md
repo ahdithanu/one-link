@@ -87,6 +87,7 @@ The report gives:
 - Visitors: Vercel → `one-link` → Analytics. Web Analytics is enabled on the project, and the free plan covers this traffic.
 - Agent usage and unique MCP callers: `https://one-link-eta.vercel.app/stats`. It needs Upstash connected (see below) and a `STATS_KEY` of 16 or more characters, added in Vercel → Settings → Environment Variables → Production, followed by a redeploy. Rotating `STATS_KEY` logs out every open session.
 - Campaign links: add `?utm_source=<bucket>` to every link you post (linkedin, x, instagram, medium, threads, reddit, hn, github, email). Vercel Analytics and the `/stats` funnel then use the same channel names. Unknown values count as `other`.
+- Chrome extension briefs count as "Extension briefs" on `/stats`, one per brief opened, including your own. Links from the extension to the site use the `extension` source.
 - Open `/stats` once in each browser you test from. That marks the browser as internal, so your own use stops counting.
 
 ## Alerts
@@ -117,7 +118,7 @@ vercel env run -e production -- npx tsx scripts/cleanup.mts
 | --- | --- | --- |
 | `board/latest.json` | Keep (overwritten daily) | The live board |
 | `briefs/<id>.json` (pasted posts) | Keep | They're share links people may have sent to a founder. They're small (23 so far), and deleting one breaks a link without warning. |
-| `jobbriefs/<job>.json` (network roles) | Remove 30 days after the role closes | Shared by everyone while the role is live. The grace period covers links sent just before it closed. Unknown status always keeps. |
+| `jobbriefs/<job>.json` (network roles) | Remove 30 days after the role closes | Shared by everyone while the role is live. The grace period covers links sent just before it closed. Unknown status always keeps, so briefs for Greenhouse and Ashby jobs (`gh-…`, `ab-…`) are kept for now. |
 | `spend/<day>/…` markers | Remove after 2 days | Only today's markers count toward the budget (when Redis isn't configured) |
 | `events/<name>/…` usage events | Keep | They're the counts on `/why`, so deleting them would change public numbers. If they grow large, roll them up into one count file per event and teach `countEvents` to read it, then delete the raw files. |
 | Redis keys | Expire on their own | Rate limits after 1 h, the budget after 2 days, locks after 90 s |

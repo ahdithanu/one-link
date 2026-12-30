@@ -9,6 +9,7 @@ export const STEPS: { name: EventName; label: string }[] = [
   { name: "link_added", label: "Finished work" },
   { name: "network_click", label: "Talent network clicks" },
   { name: "agent_brief", label: "Agent briefs" },
+  { name: "extension_brief", label: "Extension briefs" },
 ];
 
 export type Counts = Record<EventName, number>;

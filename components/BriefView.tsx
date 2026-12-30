@@ -26,9 +26,9 @@ export function RoleCard({ role }: { role: Role }) {
       <h3>Before you spend a weekend</h3>
       <dl>
         <dt>Posted</dt>
-        <dd>{role.ageDays === 0 ? "Today" : `${role.ageDays} day${role.ageDays === 1 ? "" : "s"} ago`}</dd>
+        <dd>{!role.posted ? "Not stated" : role.ageDays === 0 ? "Today" : `${role.ageDays} day${role.ageDays === 1 ? "" : "s"} ago`}</dd>
         <dt>Pay</dt>
-        <PayLine pay={role.pay} />
+        {role.payText ? <dd>{role.payText}</dd> : <PayLine pay={role.pay} />}
         <dt>Where</dt>
         <dd>{[role.location, role.workplace].filter(Boolean).join(" · ") || "Not stated"}</dd>
       </dl>

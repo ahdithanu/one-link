@@ -53,6 +53,7 @@ This is a public demo with production-minded engineering, not a system proven un
 | `/why` | Why it was built, what the board data showed, and live anonymous usage counts |
 | `/founders` | A mock of what a founder would see (sample entries) |
 | `/mcp` | An MCP server, so AI agents can fetch briefs |
+| [`extension/`](extension/README.md) | A Chrome extension (pilot) that shows a post's age and pay on Greenhouse and Ashby, and writes its brief on request. The server fetches the post itself from the job id (`lib/ats.ts`) |
 
 ## Architecture
 
