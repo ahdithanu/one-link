@@ -1,12 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { randomUUID } from "node:crypto";
-import { del, get, list, put } from "@vercel/blob";
+import { get, put } from "@vercel/blob";
 import { generateBrief } from "./brief";
 import type { Board, Brief, Role } from "./data";
 import type { ErrorCategory, Usage } from "./log";
 import { getAtsJob, parseAtsId } from "./ats";
 import { BreakerOpenError, createBreaker } from "./breaker";
-import { getRedis, reserveDaily } from "./limit";
+import { reserveBrief } from "./budget";
+import { getRedis } from "./limit";
 import { acquireLock, lockHeld, releaseLock } from "./lock";
 import { MIN_POST } from "./make-brief";
 import { toRole, type Job } from "./refresh";
@@ -167,7 +167,6 @@ export async function getJson(url: string) {
   }
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 const write = { access: "private", addRandomSuffix: false } as const;
 
 export const defaultNetworkDeps: NetworkDeps = {
@@ -190,40 +189,8 @@ export const defaultNetworkDeps: NetworkDeps = {
   save: async (saved) => {
     await put(`jobbriefs/${saved.role.id}.json`, JSON.stringify(saved), { ...write, contentType: "application/json", allowOverwrite: true });
   },
-  reserveBrief: async () => {
-    const cap = dailyCap();
-    const redis = getRedis();
-    if (redis) {
-      // Atomic across instances. If Redis fails, fall back to the blob count below.
-      try {
-        return await reserveDaily(redis, cap);
-      } catch {}
-    }
-    return reserveWithBlobs(cap);
-  },
+  reserveBrief,
 };
-
-export function dailyCap() {
-  const n = Number(process.env.DAILY_BRIEF_CAP);
-  return Number.isInteger(n) && n >= 0 ? n : 100;
-}
-
-// Without Redis: one marker blob per brief. Counting then writing isn't atomic, so two instances
-// racing at the limit can go a little over. Redis removes that race.
-async function reserveWithBlobs(cap: number) {
-  let count = 0;
-  let cursor: string | undefined;
-  do {
-    const page = await list({ prefix: `spend/${today()}/`, limit: 1000, cursor });
-    count += page.blobs.length;
-    cursor = page.cursor;
-  } while (cursor);
-  if (count >= cap) return null;
-  const marker = await put(`spend/${today()}/${randomUUID()}`, "1", { ...write, contentType: "text/plain" });
-  return async () => {
-    await del(marker.url);
-  };
-}
 
 const searchCache = ttlCache<SearchResult>(5 * 60_000);
 const jobCache = ttlCache<ApiJob>(10 * 60_000);

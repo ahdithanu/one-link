@@ -91,6 +91,7 @@ describe("brief_created carries the source", () => {
   const deps = (seen: string[]): MakeBriefDeps => ({
     hasKey: () => true,
     fetchPost: async () => null,
+    reserveBrief: async () => async () => {},
     generate: async () => ({ company: "A", title: "B", need: "", evidence: "", build: { title: "", pitch: "" }, plan: [], good: [], avoid: "", opener: "" }),
     save: async () => "abcdefghijkl",
     record: async (s) => void seen.push(s),

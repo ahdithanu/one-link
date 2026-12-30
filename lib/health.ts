@@ -1,6 +1,7 @@
 import { getRedis } from "./limit";
 import { SERVER } from "./mcp";
-import { dailyCap, talentBreaker } from "./network";
+import { dailyCap } from "./budget";
+import { talentBreaker } from "./network";
 
 // What /api/health reports. It never includes secret values: only whether things are configured,
 // reachable, and how they're behaving. "degraded" names anything weaker than intended.
