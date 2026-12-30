@@ -38,7 +38,7 @@ Each brief puts the role's age and pay first, so nobody spends a weekend on a li
 - One real network-role brief was written in about 10 s, saved, and served back over MCP.
 - No production data has been deleted. The dry-run cleanup found nothing to remove.
 
-**Deployed:** v0.6.0 on 2026-11-22 (MCP `serverInfo.version`). Production runs the distributed lock, health endpoint, circuit breaker, progress notifications, and the UX and security fixes. Progress notifications and a real brief written, saved and served were verified on production with the official SDK client. **Not yet global:** rate limits, the budget and the lock are per instance until Upstash is connected (see [docs/runbook.md](docs/runbook.md)). **Not yet measured:** brief quality. The eval is built but needs a real API key to run.
+**Deployed:** v0.6.0 on 2026-11-22 (MCP `serverInfo.version`). Production runs the distributed lock, health endpoint, circuit breaker, progress notifications, and the UX and security fixes. Progress notifications and a real brief written, saved and served were verified on production with the official SDK client. **Global since 2026-12-29:** rate limits, the daily budget and the brief lock are shared across instances through Upstash Redis (see [docs/runbook.md](docs/runbook.md)). **Not yet measured:** brief quality. The eval is built but needs a real API key to run.
 
 This is a public demo with production-minded engineering, not a system proven under sustained production traffic.
 
@@ -350,7 +350,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs type check, lint, tests, the to
 ## Future work
 
 1. Run the quality eval with 3 runs per configuration, and calibrate the judge against a small human-labeled set before changing the prompt.
-2. Connect Upstash, set `EXPECT_GLOBAL_LIMITS=1`, and confirm the monitor's schedule runs.
+2. Get the production monitor to run on time. It's scheduled every 15 minutes, but GitHub has been leaving about 7 hours between runs.
 3. Route failed monitor runs to a phone (GitHub mobile app), then error-rate and p95 alerts through a log drain.
 4. Agree acceptable use and volume with the speedrun talent team before driving real traffic (see [docs/talent-api.md](docs/talent-api.md)).
 5. A load test against a preview deployment, to find the real concurrency ceiling.
